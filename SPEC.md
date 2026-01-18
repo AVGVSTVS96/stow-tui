@@ -505,7 +505,7 @@ assert_cmd = "2"
 - [x] Unstow command execution
 - [x] Restow command execution
 - [x] Operation feedback (success/error messages)
-- [ ] Confirmation dialogs for destructive operations
+- [x] Confirmation dialogs for destructive operations (unstow, restow, adopt)
 - [x] Refresh after operations
 
 **Deliverable:** Can stow/unstow packages from TUI
@@ -515,9 +515,9 @@ assert_cmd = "2"
 - [x] Parse `.sops.yaml` to find encryption rules
 - [x] Detect encrypted files in packages
 - [x] Encrypted files panel UI
-- [ ] Edit with sops (`sops <file>`)
-- [ ] View decrypted (redacted preview)
-- [ ] Run restore-secrets script
+- [x] Edit with sops (`sops <file>`) - `E` key in Encrypted Files panel
+- [ ] View decrypted (redacted preview) - future enhancement
+- [x] Run restore-secrets script - `R` key in Encrypted Files panel
 
 **Deliverable:** Secrets visibility and editing from TUI
 
