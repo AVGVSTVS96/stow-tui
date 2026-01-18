@@ -6,9 +6,8 @@ use std::path::PathBuf;
 pub struct Config {
     pub dotfiles_path: PathBuf,
     pub target_path: PathBuf,
-    #[allow(dead_code)] // Phase 3
+    #[allow(dead_code)] // Future: verify age key exists
     pub sops_age_key_file: PathBuf,
-    #[allow(dead_code)] // Phase 3
     pub restore_secrets_script: Option<PathBuf>,
 }
 

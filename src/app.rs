@@ -14,8 +14,28 @@ pub enum Focus {
     Files,
     Status,
     EncryptedFiles,
-    #[allow(dead_code)] // Phase 6
+    #[allow(dead_code)] // Phase 7
     Profiles,
+}
+
+/// Actions that require confirmation before executing
+#[derive(Debug, Clone)]
+pub enum ConfirmAction {
+    Unstow(String),          // package name
+    Restow(String),          // package name
+    Adopt(String),           // package name
+    RestoreSecrets,
+}
+
+impl ConfirmAction {
+    pub fn prompt(&self) -> String {
+        match self {
+            ConfirmAction::Unstow(pkg) => format!("Unstow '{}'? [y/N]", pkg),
+            ConfirmAction::Restow(pkg) => format!("Restow '{}'? [y/N]", pkg),
+            ConfirmAction::Adopt(pkg) => format!("Adopt files for '{}'? This will overwrite dotfiles with target versions. [y/N]", pkg),
+            ConfirmAction::RestoreSecrets => "Run restore-secrets script? [y/N]".to_string(),
+        }
+    }
 }
 
 pub struct App {
@@ -32,6 +52,7 @@ pub struct App {
     pub message: Option<String>,
     pub diff_preview: Option<Vec<String>>,
     pub diff_scroll: usize,
+    pub pending_confirm: Option<ConfirmAction>,
     diff_cache_key: Option<(usize, usize)>, // (package_idx, file_idx) for cache invalidation
 }
 
@@ -63,6 +84,7 @@ impl App {
             message: None,
             diff_preview: None,
             diff_scroll: 0,
+            pending_confirm: None,
             diff_cache_key: None,
         })
     }
@@ -80,6 +102,22 @@ impl App {
         if event::poll(Duration::from_millis(100))? {
             if let Event::Key(key) = event::read()? {
                 if key.kind != KeyEventKind::Press {
+                    return Ok(());
+                }
+
+                // Handle confirmation dialogs first
+                if let Some(action) = self.pending_confirm.take() {
+                    if key.code == KeyCode::Char('y') || key.code == KeyCode::Char('Y') {
+                        self.execute_confirmed_action(action)?;
+                    } else {
+                        self.message = Some("Cancelled".to_string());
+                    }
+                    return Ok(());
+                }
+
+                // Clear any displayed message on next key press
+                if self.message.is_some() {
+                    self.message = None;
                     return Ok(());
                 }
 
@@ -128,19 +166,45 @@ impl App {
                         }
                     }
 
-                    // Panel-specific keys
+                    // Panel-specific keys - Packages
                     KeyCode::Char('s') if self.focus == Focus::Packages => self.stow_selected(),
-                    KeyCode::Char('u') if self.focus == Focus::Packages => self.unstow_selected(),
-                    KeyCode::Char('r') if self.focus == Focus::Packages => self.restow_selected(),
-                    KeyCode::Char('a') if self.focus == Focus::Packages => self.adopt_selected(),
+                    KeyCode::Char('u') if self.focus == Focus::Packages => self.request_unstow(),
+                    KeyCode::Char('r') if self.focus == Focus::Packages => self.request_restow(),
+                    KeyCode::Char('a') if self.focus == Focus::Packages => self.request_adopt(),
 
                     // View diff for conflicts
                     KeyCode::Char('d') if self.focus == Focus::Files || self.focus == Focus::Status => {
                         return self.open_diff_for_selected();
                     }
 
+                    // Encrypted files panel keys
+                    KeyCode::Char('E') if self.focus == Focus::EncryptedFiles => {
+                        return self.edit_selected_encrypted();
+                    }
+                    KeyCode::Char('R') if self.focus == Focus::EncryptedFiles => {
+                        self.request_restore_secrets();
+                    }
+
                     _ => {}
                 }
+            }
+        }
+        Ok(())
+    }
+
+    fn execute_confirmed_action(&mut self, action: ConfirmAction) -> Result<()> {
+        match action {
+            ConfirmAction::Unstow(pkg_name) => {
+                self.execute_unstow(&pkg_name);
+            }
+            ConfirmAction::Restow(pkg_name) => {
+                self.execute_restow(&pkg_name);
+            }
+            ConfirmAction::Adopt(pkg_name) => {
+                self.execute_adopt(&pkg_name);
+            }
+            ConfirmAction::RestoreSecrets => {
+                return self.execute_restore_secrets();
             }
         }
         Ok(())
@@ -229,45 +293,124 @@ impl App {
         }
     }
 
+    // Stow doesn't need confirmation (non-destructive - creates symlinks)
     fn stow_selected(&mut self) {
-        self.run_stow_operation(stow::commands::StowOperation::Stow, "Stowed");
-    }
-
-    fn unstow_selected(&mut self) {
-        self.run_stow_operation(stow::commands::StowOperation::Unstow, "Unstowed");
-    }
-
-    fn restow_selected(&mut self) {
-        self.run_stow_operation(stow::commands::StowOperation::Restow, "Restowed");
-    }
-
-    fn run_stow_operation(&mut self, operation: stow::commands::StowOperation, success_verb: &str) {
         let Some(pkg) = self.packages.get(self.selected_package) else {
             return;
         };
-
         let result = stow::commands::run_stow(
-            operation,
+            stow::commands::StowOperation::Stow,
             &pkg.name,
             &self.config.dotfiles_path,
             &self.config.target_path,
         );
-
-        self.handle_stow_result(result, format!("{} {}", success_verb, pkg.name));
+        self.handle_stow_result(result, format!("Stowed {}", pkg.name));
     }
 
-    fn adopt_selected(&mut self) {
-        let Some(pkg) = self.packages.get(self.selected_package) else {
-            return;
-        };
+    // Request confirmation for destructive operations
+    fn request_unstow(&mut self) {
+        if let Some(pkg) = self.packages.get(self.selected_package) {
+            self.pending_confirm = Some(ConfirmAction::Unstow(pkg.name.clone()));
+        }
+    }
 
-        let result = stow::commands::adopt(
-            &pkg.name,
+    fn request_restow(&mut self) {
+        if let Some(pkg) = self.packages.get(self.selected_package) {
+            self.pending_confirm = Some(ConfirmAction::Restow(pkg.name.clone()));
+        }
+    }
+
+    fn request_adopt(&mut self) {
+        if let Some(pkg) = self.packages.get(self.selected_package) {
+            self.pending_confirm = Some(ConfirmAction::Adopt(pkg.name.clone()));
+        }
+    }
+
+    fn request_restore_secrets(&mut self) {
+        if self.config.restore_secrets_script.is_some() {
+            self.pending_confirm = Some(ConfirmAction::RestoreSecrets);
+        } else {
+            self.message = Some("No restore-secrets script configured".to_string());
+        }
+    }
+
+    // Execute confirmed operations
+    fn execute_unstow(&mut self, pkg_name: &str) {
+        let result = stow::commands::run_stow(
+            stow::commands::StowOperation::Unstow,
+            pkg_name,
             &self.config.dotfiles_path,
             &self.config.target_path,
         );
+        self.handle_stow_result(result, format!("Unstowed {}", pkg_name));
+    }
 
-        self.handle_stow_result(result, format!("Adopted files for {}", pkg.name));
+    fn execute_restow(&mut self, pkg_name: &str) {
+        let result = stow::commands::run_stow(
+            stow::commands::StowOperation::Restow,
+            pkg_name,
+            &self.config.dotfiles_path,
+            &self.config.target_path,
+        );
+        self.handle_stow_result(result, format!("Restowed {}", pkg_name));
+    }
+
+    fn execute_adopt(&mut self, pkg_name: &str) {
+        let result = stow::commands::adopt(
+            pkg_name,
+            &self.config.dotfiles_path,
+            &self.config.target_path,
+        );
+        self.handle_stow_result(result, format!("Adopted files for {}", pkg_name));
+    }
+
+    fn execute_restore_secrets(&mut self) -> Result<()> {
+        let Some(script_path) = &self.config.restore_secrets_script else {
+            self.message = Some("No restore-secrets script configured".to_string());
+            return Ok(());
+        };
+
+        // Restore terminal before running script
+        crate::tui::restore()?;
+
+        let result = sops::commands::run_restore_secrets(script_path);
+
+        match result {
+            Ok(output) => {
+                self.message = Some(format!("restore-secrets completed: {}", output.lines().next().unwrap_or("success")));
+            }
+            Err(e) => {
+                self.message = Some(format!("restore-secrets failed: {}", e));
+            }
+        }
+
+        // Need to quit and restart for terminal to work properly
+        self.should_quit = true;
+        Ok(())
+    }
+
+    fn edit_selected_encrypted(&mut self) -> Result<()> {
+        let Some(file) = self.encrypted_files.get(self.selected_encrypted) else {
+            return Ok(());
+        };
+
+        // Restore terminal before running sops
+        crate::tui::restore()?;
+
+        let result = sops::commands::edit_encrypted(&file.absolute_path);
+
+        match result {
+            Ok(()) => {
+                self.message = Some(format!("Edited {}", file.relative_path.display()));
+            }
+            Err(e) => {
+                self.message = Some(format!("sops edit failed: {}", e));
+            }
+        }
+
+        // Need to quit and restart for terminal to work properly
+        self.should_quit = true;
+        Ok(())
     }
 
     fn handle_stow_result(&mut self, result: Result<String>, success_message: String) {

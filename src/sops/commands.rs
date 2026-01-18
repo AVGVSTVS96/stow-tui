@@ -1,5 +1,3 @@
-#![allow(dead_code)] // Phase 3
-
 use color_eyre::{eyre::eyre, Result};
 use std::path::Path;
 use std::process::Command;
@@ -14,6 +12,7 @@ pub fn edit_encrypted(file_path: &Path) -> Result<()> {
     }
 }
 
+#[allow(dead_code)] // Future: redacted preview
 pub fn decrypt_to_string(file_path: &Path) -> Result<String> {
     let output = Command::new("sops").arg("-d").arg(file_path).output()?;
 

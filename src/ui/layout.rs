@@ -59,10 +59,39 @@ pub fn render(app: &App, frame: &mut Frame) {
 }
 
 fn render_status_bar(app: &App, frame: &mut Frame, area: Rect) {
-    use ratatui::style::{Color, Style};
+    use ratatui::style::{Color, Modifier, Style};
     use ratatui::text::{Line, Span};
     use ratatui::widgets::Paragraph;
 
+    // Show confirmation prompt if pending
+    if let Some(ref action) = app.pending_confirm {
+        let line = Line::from(vec![
+            Span::styled(
+                " CONFIRM ",
+                Style::default().fg(Color::Black).bg(Color::Yellow).add_modifier(Modifier::BOLD),
+            ),
+            Span::raw(" "),
+            Span::styled(action.prompt(), Style::default().fg(Color::Yellow)),
+        ]);
+        frame.render_widget(Paragraph::new(line), area);
+        return;
+    }
+
+    // Show message if present
+    if let Some(ref msg) = app.message {
+        let (bg, fg) = if msg.starts_with("Error") || msg.contains("failed") {
+            (Color::Red, Color::White)
+        } else {
+            (Color::Green, Color::Black)
+        };
+        let line = Line::from(vec![
+            Span::styled(format!(" {} ", msg), Style::default().fg(fg).bg(bg)),
+        ]);
+        frame.render_widget(Paragraph::new(line), area);
+        return;
+    }
+
+    // Normal status bar
     let focus_indicator = match app.focus {
         Focus::Packages => "Packages",
         Focus::Files => "Files",
@@ -73,7 +102,7 @@ fn render_status_bar(app: &App, frame: &mut Frame, area: Rect) {
 
     let keys = match app.focus {
         Focus::Packages => "[s]tow [u]nstow [r]estow [a]dopt",
-        Focus::Files => "[e]dit [d]iff [v]iew [y]ank",
+        Focus::Files => "[d]iff",
         Focus::Status => "[j/k] scroll [d]iff [PgUp/PgDn]",
         Focus::EncryptedFiles => "[E]dit with sops [R]un restore-secrets",
         Focus::Profiles => "[Enter] apply [p]review",
@@ -87,7 +116,7 @@ fn render_status_bar(app: &App, frame: &mut Frame, area: Rect) {
         Span::raw(" "),
         Span::styled(keys, Style::default().fg(Color::DarkGray)),
         Span::raw(" | "),
-        Span::styled("[Tab] switch panel  [?] help  [q] quit", Style::default().fg(Color::DarkGray)),
+        Span::styled("[Tab] switch  [?] help  [q] quit", Style::default().fg(Color::DarkGray)),
     ]);
 
     frame.render_widget(Paragraph::new(line), area);
