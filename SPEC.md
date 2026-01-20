@@ -516,35 +516,37 @@ assert_cmd = "2"
 - [x] Detect encrypted files in packages
 - [x] Encrypted files panel UI
 - [x] Edit with sops (`sops <file>`) - `E` key in Encrypted Files panel
-- [ ] View decrypted (redacted preview) - future enhancement
+- [x] View decrypted (redacted preview) - `V` key in Encrypted Files panel
 - [x] Run restore-secrets script - `R` key in Encrypted Files panel
 
 **Deliverable:** Secrets visibility and editing from TUI
 
-### Phase 4: Add/Adopt Workflow (Partial)
+### Phase 4: Add/Adopt Workflow ✓
 
-- [ ] File picker dialog
+- [x] File picker dialog
 - [x] Adopt existing file (`stow --adopt`)
-- [ ] Add new file (move to package + stow)
-- [ ] Choose target package dialog
+- [x] Add new file (move to package + stow)
+- [x] Choose target package dialog
 
 **Deliverable:** Can add new files to dotfiles management
 
-### Phase 5: Polish (In Progress)
+### Phase 5: Polish ✓
 
 - [x] Help overlay (`?`)
 - [x] Config file support (CLI args: --dotfiles, --target)
 - [x] Error handling with color-eyre
 - [x] Broken symlink detection
 - [x] Conflict detection with diff preview
-- [ ] Conflict resolution helpers
-- [ ] Mouse support
+- [x] Conflict resolution helpers
+- [x] Mouse support
 
 **Additional features implemented:**
 - [x] Left/right arrow navigation between Packages and Files
 - [x] Status panel with package summary (linked, not linked, conflicts, broken counts)
 - [x] Scrollable diff preview in Status panel
 - [x] Full-height Status panel layout
+- [x] First-run setup with auto-discovery
+- [x] Interactive path input with tab completion
 
 **Deliverable:** Production-ready tool
 
