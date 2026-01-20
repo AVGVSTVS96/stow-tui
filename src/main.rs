@@ -1,5 +1,6 @@
 mod app;
 mod config;
+mod setup;
 mod sops;
 mod stow;
 mod tui;
@@ -8,7 +9,10 @@ mod utils;
 
 use clap::Parser;
 use color_eyre::Result;
+use config::ConfigLoadResult;
+use crossterm::event::{self, Event, KeyEventKind};
 use std::path::PathBuf;
+use std::time::Duration;
 
 #[derive(Parser)]
 #[command(name = "stow-tui")]
@@ -27,12 +31,24 @@ fn main() -> Result<()> {
     color_eyre::install()?;
     let cli = Cli::parse();
 
-    let config = config::Config::load(cli.dotfiles)?;
-
-    if cli.list {
-        return list_packages(&config);
+    match config::Config::load(cli.dotfiles)? {
+        ConfigLoadResult::Ok(config) => {
+            if cli.list {
+                return list_packages(&config);
+            }
+            run_app(config)
+        }
+        ConfigLoadResult::NeedsSetup(_target_path) => {
+            if cli.list {
+                eprintln!("No dotfiles directory configured. Run stow-tui to set up.");
+                std::process::exit(1);
+            }
+            run_setup()
+        }
     }
+}
 
+fn run_app(config: config::Config) -> Result<()> {
     let mut app = app::App::new(config)?;
     let mut terminal = tui::init()?;
 
@@ -40,6 +56,48 @@ fn main() -> Result<()> {
 
     tui::restore()?;
     result
+}
+
+fn run_setup() -> Result<()> {
+    let mut terminal = tui::init()?;
+    let mut path_input = setup::PathInput::new();
+
+    loop {
+        terminal.draw(|frame| {
+            path_input.render(frame, frame.area());
+        })?;
+
+        if event::poll(Duration::from_millis(100))? {
+            if let Event::Key(key) = event::read()? {
+                if key.kind != KeyEventKind::Press {
+                    continue;
+                }
+
+                if let Some(result) = path_input.handle_key(key) {
+                    match result {
+                        setup::PathInputResult::Confirmed(path) => {
+                            // Save the path to config
+                            setup::save_dotfiles_path(&path)?;
+
+                            // Restore terminal temporarily to show message
+                            tui::restore()?;
+                            println!("Saved dotfiles path: {}", path.display());
+                            println!("Starting stow-tui...\n");
+
+                            // Load config and run the app
+                            let config = config::Config::from_dotfiles_path(path)?;
+                            return run_app(config);
+                        }
+                        setup::PathInputResult::Cancelled => {
+                            tui::restore()?;
+                            println!("Setup cancelled.");
+                            return Ok(());
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 fn list_packages(config: &config::Config) -> Result<()> {
